@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Traffic Guard - Custom AI Modell</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background-color: #0f172a;
+            color: #f1f5f9;
+            min-height: 100vh;
+            padding: 12px;
+        }
+
+        .container {
+            max-width: 100%;
+            margin: 0 auto;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 24px;
+            padding-bottom: 16px;
+            border-bottom: 2px solid #1e293b;
+        }
+
+        .title-section h1 {
+            font-size: 20px;
+            font-weight: 700;
+            color: #f1f5f9;
+        }
+
+        .status-badge {
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+            color: #fff;
+            background-color: #9ca3af;
+            transition: all 0.3s ease;
+        }
+
+        .status-badge.active {
+            background-color: #10b981;
+            animation: pulse 2s ease-in-out infinite;
+        }
+
+        .status-badge.loading {
+            background-color: #f59e0b;
+        }
+
+        @keyframes pulse {
+            0%, 100% {
+                opacity: 1;
+                transform: scale(1);
+            }
+            50% {
+                opacity: 0.8;
+                transform: scale(0.98);
+            }
+        }
+
+        .camera-section {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 4 / 3;
+            background-color: #1e293b;
+            border-radius: 12px;
+            overflow: hidden;
+            margin-bottom: 20px;
+            border: 2px solid #334155;
+        }
+
+        video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: none;
+        }
+
+        video.active {
+            display: block;
+        }
+
+        .camera-placeholder {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100%;
+            gap: 12px;
+        }
+
+        .placeholder-icon {
+            font-size: 48px;
+            opacity: 0.5;
+        }
+
+        .placeholder-text {
+            color: #64748b;
+            font-size: 14px;
+        }
+
+        .detection-overlay {
+            position: absolute;
+            top: 16px;
+            right: 16px;
+            z-index: 10;
+            max-width: 120px;
+        }
+
+        .detection-icons-container {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .detection-icon {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            width: 56px;
+            height: 56px;
+            border-radius: 12px;
+            color: #fff;
+            backdrop-filter: blur(8px);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+            animation: pulse 2s ease-in-out infinite;
+            font-size: 28px;
+            text-align: center;
+            padding: 4px;
+        }
+
+        .detection-icon.critical {
+            background-color: #ef4444;
+            box-shadow: 0 0 20px rgba(239, 68, 68, 0.4);
+        }
+
+        .detection-icon.warning {
+            background-color: #f59e0b;
+            box-shadow: 0 0 20px rgba(245, 158, 11, 0.4);
+        }
+
+        .detection-icon.info {
+            background-color: #3b82f6;
+            box-shadow: 0 0 20px rgba(59, 130, 246, 0.4);
+        }
+
+        .icon-label {
+            font-size: 8px;
+            color: #fff;
+            margin-top: 2px;
+            font-weight: 600;
+        }
+
+        .controls-section {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+
+        button {
+            flex: 1;
+            padding: 12px 16px;
+            border-radius: 8px;
+            border: none;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .btn-start {
+            background-color: #10b981;
+            color: #fff;
+        }
+
+        .btn-start:hover:not(:disabled) {
+            background-color: #059669;
+        }
+
+        .btn-stop {
+            background-color: #ef4444;
+            color: #fff;
+        }
+
+        .btn-stop:hover:not(:disabled) {
+            background-color: #dc2626;
+        }
+
+        .info-box {
+            background-color: rgba(59, 130, 246, 0.1);
+            padding: 12px;
+            border-radius: 8px;
+            border: 1px solid #3b82f6;
+            margin-top: 16px;
+        }
+
+        .info-text {
+            font-size: 13px;
+            color: #93c5fd;
+            margin: 0;
+            line-height: 1.5;
+        }
+
+        .detections-list {
+            background-color: #1e293b;
+            padding: 12px;
+            border-radius: 8px;
+            margin-top: 16px;
+            border: 1px solid #334155;
+        }
+
+        .detection-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px;
+            background-color: #0f172a;
+            border-radius: 6px;
+            border-left: 3px solid #3b82f6;
+            margin-bottom: 6px;
+            font-size: 13px;
+        }
+
+        .detection-item:last-child {
+            margin-bottom: 0;
+        }
+
+        .confidence {
+            color: #94a3b8;
+            font-size: 12px;
+        }
+
+        @media (max-width: 600px) {
+            .header {
+                flex-direction: column;
+                gap: 12px;
+                align-items: flex-start;
+            }
+
+            .status-badge {
+                align-self: flex-end;
+            }
+
+            body {
+                padding: 8px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <div class="title-section">
+                <h1>🚗 Traffic Guard Custom AI</h1>
+            </div>
+            <div class="status-badge" id="statusBadge">● Offline</div>
+        </div>
+
+        <div class="camera-section">
+            <video id="videoElement" autoplay playsinline></video>
+            
+            <div class="camera-placeholder" id="cameraPlaceholder">
+                <div class="placeholder-icon">📷</div>
+                <p class="placeholder-text">Kamera kikapcsolt</p>
+            </div>
+
+            <div class="detection-overlay" id="detectionOverlay" style="display: none;">
+                <div class="detection-icons-container" id="detectionIconsContainer"></div>
+            </div>
+        </div>
+
+        <div class="controls-section">
+            <button class="btn-start" id="startBtn" onclick="startCamera()">▶ Kamera indítása</button>
+            <button class="btn-stop" id="stopBtn" onclick="stopCamera()" disabled>⏹ Leállítás</button>
+        </div>
+
+        <div class="detections-list" id="detectionsList" style="display: none;">
+            <h3 style="margin: 0 0 12px 0; color: #cbd5e1; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px;">Felismert objektumok</h3>
+            <div id="detectionsContent"></div>
+        </div>
+
+        <div class="info-box">
+            <p class="info-text">
+                🤖 <strong>Custom AI modell</strong> - 16 közlekedési osztály felismerése. Offline működik!
+            </p>
+        </div>
+    </div>
+
+    <script>
+        const videoElement = document.getElementById('videoElement');
+        const statusBadge = document.getElementById('statusBadge');
+        const cameraPlaceholder = document.getElementById('cameraPlaceholder');
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const detectionOverlay = document.getElementById('detectionOverlay');
+        const detectionIconsContainer = document.getElementById('detectionIconsContainer');
+        const detectionsList = document.getElementById('detectionsList');
+        const detectionsContent = document.getElementById('detectionsContent');
+
+        let isRunning = false;
+        let model = null;
+        let maxPredictions = 0;
+        let detectionInterval = null;
+
+        // Modell URL - Teachable Machine
+        const modelURL = 'https://teachablemachine.withgoogle.com/models/Xpq2HYNqc/';
+
+        // Icon mapping
+        const iconMap = {
+            'STOP': { icon: '🛑', severity: 'critical' },
+            'stop': { icon: '🛑', severity: 'critical' },
+            'red': { icon: '🔴', severity: 'critical' },
+            'yellow': { icon: '🟡', severity: 'warning' },
+            'green': { icon: '🟢', severity: 'info' },
+            'light': { icon: '🚦', severity: 'critical' },
+            'car': { icon: '🚗', severity: 'info' },
+            'vehicle': { icon: '🚗', severity: 'info' },
+            'pedestrian': { icon: '🚶', severity: 'warning' },
+            'bicycle': { icon: '🚴', severity: 'info' },
+            'speed': { icon: '⚠️', severity: 'warning' },
+            'limit': { icon: '⚠️', severity: 'warning' },
+            'warning': { icon: '⚠️', severity: 'warning' }
+        };
+
+        function getIcon(className) {
+            const lower = className.toLowerCase();
+            for (const [key, value] of Object.entries(iconMap)) {
+                if (lower.includes(key)) {
+                    return value;
+                }
+            }
+            return { icon: '❓', severity: 'info' };
+        }
+
+        // Modell betöltése
+        async function loadModel() {
+            try {
+                statusBadge.classList.add('loading');
+                statusBadge.textContent = '⏳ AI modell betöltése...';
+                
+                const modelURL2 = modelURL + 'model.json';
+                const metadataURL = modelURL + 'metadata.json';
+                
+                model = await tmImage.load(modelURL2, metadataURL);
+                maxPredictions = model.getTotalClasses();
+                
+                statusBadge.classList.remove('loading');
+                statusBadge.textContent = '● Kész';
+                console.log('Modell betöltve! Classes:', maxPredictions);
+            } catch (err) {
+                console.error('Modell betöltési hiba:', err);
+                statusBadge.textContent = '❌ Hiba';
+                alert('Hiba a modell betöltésekor. Próbáld később!');
+            }
+        }
+
+        // Kamera indítása
+        async function startCamera() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { 
+                        facingMode: 'environment', 
+                        width: { ideal: 640 }, 
+                        height: { ideal: 480 } 
+                    },
+                    audio: false
+                });
+
+                videoElement.srcObject = stream;
+                videoElement.classList.add('active');
+                cameraPlaceholder.style.display = 'none';
+                isRunning = true;
+
+                startBtn.disabled = true;
+                stopBtn.disabled = false;
+                statusBadge.classList.add('active');
+                statusBadge.textContent = '● Online - AI elemzés';
+
+                // Modell betöltése ha még nem
+                if (!model) {
+                    await loadModel();
+                }
+
+                // Detekciós loop
+                detectionInterval = setInterval(async () => {
+                    if (model && videoElement.readyState === videoElement.HAVE_ENOUGH_DATA) {
+                        try {
+                            const predictions = await model.predict(videoElement);
+                            displayDetections(predictions);
+                        } catch (err) {
+                            console.error('Detekciós hiba:', err);
+                        }
+                    }
+                }, 500);
+
+            } catch (err) {
+                let errorMsg = '❌ Hiba!\n\n';
+                if (err.name === 'NotAllowedError') {
+                    errorMsg += '🔒 Engedélyezd a kamera hozzáférést!';
+                } else if (err.name === 'NotFoundError') {
+                    errorMsg += '📷 Nincs kamera az eszközön.';
+                } else {
+                    errorMsg += err.message;
+                }
+                alert(errorMsg);
+            }
+        }
+
+        // Kamera leállítása
+        function stopCamera() {
+            if (videoElement.srcObject) {
+                videoElement.srcObject.getTracks().forEach(track => track.stop());
+            }
+
+            videoElement.classList.remove('active');
+            cameraPlaceholder.style.display = 'flex';
+            isRunning = false;
+
+            startBtn.disabled = false;
+            stopBtn.disabled = true;
+            statusBadge.classList.remove('active');
+            statusBadge.textContent = '● Offline';
+
+            detectionOverlay.style.display = 'none';
+            detectionsList.style.display = 'none';
+            detectionIconsContainer.innerHTML = '';
+            detectionsContent.innerHTML = '';
+
+            if (detectionInterval) {
+                clearInterval(detectionInterval);
+            }
+        }
+
+        // Felismerések megjelenítése
+        function displayDetections(predictions) {
+            // Rendez konfidencia szerint
+            const sorted = Array.from(predictions)
+                .sort((a, b) => b.probability - a.probability);
+
+            // Top3 a nagy ikonokra
+            const topDetections = sorted.slice(0, 3)
+                .filter(p => p.probability > 0.3);
+
+            detectionIconsContainer.innerHTML = '';
+            detectionsContent.innerHTML = '';
+
+            if (topDetections.length === 0) {
+                detectionOverlay.style.display = 'none';
+                detectionsList.style.display = 'none';
+                return;
+            }
+
+            detectionOverlay.style.display = 'block';
+            detectionsList.style.display = 'block';
+
+            // Ikonok megjelenítése
+            topDetections.forEach(pred => {
+                const iconInfo = getIcon(pred.className);
+                const confidence = Math.round(pred.probability * 100);
+                
+                const iconDiv = document.createElement('div');
+                iconDiv.className = `detection-icon ${iconInfo.severity}`;
+                iconDiv.innerHTML = `
+                    <div>${iconInfo.icon}</div>
+                    <div class="icon-label">${confidence}%</div>
+                `;
+                detectionIconsContainer.appendChild(iconDiv);
+            });
+
+            // Lista megjelenítése (top 5)
+            sorted.slice(0, 5).forEach(pred => {
+                if (pred.probability > 0.1) {
+                    const iconInfo = getIcon(pred.className);
+                    const confidence = Math.round(pred.probability * 100);
+                    
+                    const itemDiv = document.createElement('div');
+                    itemDiv.className = 'detection-item';
+                    itemDiv.innerHTML = `
+                        <div>${iconInfo.icon} ${pred.className}</div>
+                        <span class="confidence">${confidence}%</span>
+                    `;
+                    detectionsContent.appendChild(itemDiv);
+                }
+            });
+        }
+
+        // Modell betöltése az induláskor
+        window.addEventListener('load', loadModel);
+    </script>
+</body>
+</html>
